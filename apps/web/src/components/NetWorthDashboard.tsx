@@ -28,6 +28,7 @@ import {
   PieChart,
   Search,
   Layers,
+  Target,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -98,6 +99,7 @@ interface InsightFact {
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const BUDGET_STORAGE_KEY = 'yaw_category_budgets_inr_v1';
 
 function escapeCsvCell(val: unknown): string {
   const str = String(val ?? '');
@@ -132,6 +134,15 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     facts: [],
     aiSummary: null,
   });
+  const [budgets, setBudgets] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(BUDGET_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
   const [historyMode, setHistoryMode] = useState<'NET_WORTH' | 'BREAKDOWN'>('NET_WORTH');
   const [txSearch, setTxSearch] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
@@ -139,6 +150,15 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
   const [refreshing, setRefreshing] = useState(false);
   const [refreshingHoldings, setRefreshingHoldings] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const persistBudgets = useCallback((next: Record<string, number>) => {
+    setBudgets(next);
+    try {
+      window.localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
 
   const resolveUserId = useCallback(async (): Promise<string> => {
     if (userId) return userId;
@@ -239,6 +259,15 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       return hay.includes(q);
     });
   }, [transactions, txSearch, txTypeFilter]);
+
+  const handleSetBudget = (category: string) => {
+    const currentVal = budgets[category] ?? 5000;
+    const raw = window.prompt(`Set 30-day budget (₹) for "${category}":`, String(currentVal));
+    if (!raw) return;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    persistBudgets({ ...budgets, [category]: parsed });
+  };
 
   const handleSnapshot = async () => {
     if (!userId) return;
@@ -596,21 +625,58 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           {categoryChartData.length === 0 ? (
             <p className="text-sm text-slate-500">No 30-day expenses recorded yet.</p>
           ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="category" tick={{ fontSize: 12 }} />
-                  <YAxis
-                    tickFormatter={(val) => formatInr(val, false)}
-                    tick={{ fontSize: 12 }}
-                    width={105}
-                  />
-                  <Tooltip formatter={(val: number) => formatInr(val)} />
-                  <Bar dataKey="amount" fill="#0f172a" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={categoryChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="category" tick={{ fontSize: 12 }} />
+                    <YAxis
+                      tickFormatter={(val) => formatInr(val, false)}
+                      tick={{ fontSize: 12 }}
+                      width={105}
+                    />
+                    <Tooltip formatter={(val: number) => formatInr(val)} />
+                    <Bar dataKey="amount" fill="#0f172a" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                {categoryChartData.map((row) => {
+                  const limit = budgets[row.category];
+                  const pct = limit ? Math.min(100, Math.round((row.amount / limit) * 100)) : null;
+                  const over = limit ? row.amount > limit : false;
+                  return (
+                    <div key={row.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                          <Target className="w-3.5 h-3.5 text-slate-400" />
+                          {row.category}: {formatInr(row.amount)}
+                          {limit ? ` / ${formatInr(limit)}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSetBudget(row.category)}
+                          className="text-indigo-600 hover:underline font-medium"
+                        >
+                          {limit ? 'Edit Budget' : 'Set Budget'}
+                        </button>
+                      </div>
+                      {limit && pct !== null && (
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${
+                              over ? 'bg-rose-600' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-600'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </section>
 
