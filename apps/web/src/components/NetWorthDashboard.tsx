@@ -101,6 +101,7 @@ interface InsightFact {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 const BUDGET_STORAGE_KEY = 'yaw_category_budgets_inr_v1';
+const SNAPSHOT_NOTES_KEY = 'yaw_snapshot_notes_v1';
 
 function escapeCsvCell(val: unknown): string {
   const str = String(val ?? '');
@@ -144,6 +145,16 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       return {};
     }
   });
+  const [snapshotNotes, setSnapshotNotes] = useState<Record<string, string>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(SNAPSHOT_NOTES_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [snapshotNoteInput, setSnapshotNoteInput] = useState('');
   const [historyMode, setHistoryMode] = useState<'NET_WORTH' | 'BREAKDOWN'>('NET_WORTH');
   const [txSearch, setTxSearch] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
@@ -156,6 +167,15 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     setBudgets(next);
     try {
       window.localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const persistSnapshotNotes = useCallback((next: Record<string, string>) => {
+    setSnapshotNotes(next);
+    try {
+      window.localStorage.setItem(SNAPSHOT_NOTES_KEY, JSON.stringify(next));
     } catch {
       // ignore storage quota errors
     }
@@ -292,11 +312,28 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
 
   const handleSnapshot = async () => {
     if (!userId) return;
+    const note = snapshotNoteInput.trim();
     try {
       setRefreshing(true);
-      await fetch(`${API_BASE}/api/net-worth/${encodeURIComponent(userId)}/snapshot`, {
+      const res = await fetch(`${API_BASE}/api/net-worth/${encodeURIComponent(userId)}/snapshot`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(note ? { note } : {}),
       });
+      if (res.ok && note) {
+        try {
+          const created = await res.json();
+          const snapId = created?.id ?? created?.snapshot?.id;
+          if (snapId) {
+            persistSnapshotNotes({ ...snapshotNotes, [snapId]: note });
+          } else {
+            persistSnapshotNotes({ ...snapshotNotes, latest: note });
+          }
+        } catch {
+          persistSnapshotNotes({ ...snapshotNotes, latest: note });
+        }
+        setSnapshotNoteInput('');
+      }
       await loadData();
     } finally {
       setRefreshing(false);
@@ -387,8 +424,14 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     if (!summary) return;
     downloadCsv(
       'net-worth-history-inr.csv',
-      ['Captured At', 'Total Assets (INR)', 'Total Liabilities (INR)', 'Net Worth (INR)'],
-      summary.history.map((h) => [h.capturedAt, h.totalAssets, h.totalLiabilities, h.netWorth])
+      ['Captured At', 'Total Assets (INR)', 'Total Liabilities (INR)', 'Net Worth (INR)', 'Note'],
+      summary.history.map((h) => [
+        h.capturedAt,
+        h.totalAssets,
+        h.totalLiabilities,
+        h.netWorth,
+        snapshotNotes[h.id] ?? '',
+      ])
     );
   };
 
@@ -433,6 +476,10 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     liabilities: Number(pt.totalLiabilities),
   }));
 
+  const latestSnapshot = summary.history[summary.history.length - 1];
+  const latestNote =
+    (latestSnapshot && snapshotNotes[latestSnapshot.id]) || snapshotNotes.latest || null;
+
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -440,9 +487,17 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           <h1 className="text-2xl font-bold tracking-tight">You Are Worth It</h1>
           <p className="text-sm text-slate-600">
             Updated {new Date(summary.calculatedAt).toLocaleString('en-IN')}
+            {latestNote ? ` • Note: ${latestNote}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={snapshotNoteInput}
+            onChange={(e) => setSnapshotNoteInput(e.target.value)}
+            placeholder="Snapshot note (optional)..."
+            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white w-48"
+          />
           <button
             type="button"
             onClick={handleExportSnapshots}
