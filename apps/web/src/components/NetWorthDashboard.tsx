@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -23,6 +25,7 @@ import {
   Trash2,
   Pencil,
   Download,
+  PieChart,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -162,7 +165,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       }
 
       setSummary(await nwRes.json());
-      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 12));
+      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 25));
       if (assetRes.ok) setAssets(await assetRes.json());
       if (liabRes.ok) setLiabilities(await liabRes.json());
       if (holdRes.ok) setHoldings(await holdRes.json());
@@ -177,6 +180,21 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const categoryChartData = useMemo(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const totals: Record<string, number> = {};
+    for (const tx of transactions) {
+      if (tx.type !== 'EXPENSE') continue;
+      const ts = new Date(tx.occurredAt).getTime();
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      const name = tx.category?.name ?? 'Uncategorized';
+      totals[name] = (totals[name] ?? 0) + Number(tx.amount);
+    }
+    return Object.entries(totals)
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [transactions]);
 
   const handleSnapshot = async () => {
     if (!userId) return;
@@ -220,6 +238,30 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
 
   const handleDeleteAsset = async (assetId: string) => {
     await fetch(`${API_BASE}/api/assets/${encodeURIComponent(assetId)}`, {
+      method: 'DELETE',
+    });
+    await loadData();
+  };
+
+  const handleEditLiabilityBalance = async (liability: LiabilityItem) => {
+    const nextRaw = window.prompt(
+      `Update outstanding balance (₹) for "${liability.name}":`,
+      liability.outstandingBalance
+    );
+    if (!nextRaw) return;
+    const parsed = Number(nextRaw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    await fetch(`${API_BASE}/api/liabilities/${encodeURIComponent(liability.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outstandingBalance: parsed.toFixed(2) }),
+    });
+    await loadData();
+  };
+
+  const handleDeleteLiability = async (liabilityId: string) => {
+    await fetch(`${API_BASE}/api/liabilities/${encodeURIComponent(liabilityId)}`, {
       method: 'DELETE',
     });
     await loadData();
@@ -429,6 +471,32 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       </div>
 
       <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+        <h2 className="text-base font-semibold flex items-center gap-2">
+          <PieChart className="w-4 h-4 text-emerald-600" />
+          30-Day Expense by Category
+        </h2>
+        {categoryChartData.length === 0 ? (
+          <p className="text-sm text-slate-500">No 30-day expenses recorded yet.</p>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={categoryChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="category" tick={{ fontSize: 12 }} />
+                <YAxis
+                  tickFormatter={(val) => formatInr(val, false)}
+                  tick={{ fontSize: 12 }}
+                  width={105}
+                />
+                <Tooltip formatter={(val: number) => formatInr(val)} />
+                <Bar dataKey="amount" fill="#0f172a" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-indigo-600" />
@@ -524,16 +592,34 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           <h2 className="text-base font-semibold mb-3">Liabilities</h2>
           <div className="divide-y divide-slate-100">
             {liabilities.map((l) => (
-              <div key={l.id} className="py-2.5 flex items-center justify-between">
+              <div key={l.id} className="py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium">{l.name}</p>
                   <p className="text-xs text-slate-500">
                     {l.lender} • {l.interestRateAnnual}% p.a.
                   </p>
                 </div>
-                <span className="text-sm font-semibold tabular-nums text-rose-700">
-                  {formatInr(l.outstandingBalance)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold tabular-nums text-rose-700">
+                    {formatInr(l.outstandingBalance)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleEditLiabilityBalance(l)}
+                    aria-label={`Edit ${l.name}`}
+                    className="p-1.5 text-slate-500 hover:text-slate-800 rounded"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteLiability(l.id)}
+                    aria-label={`Delete ${l.name}`}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
