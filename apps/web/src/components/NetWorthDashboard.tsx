@@ -26,6 +26,7 @@ import {
   Pencil,
   Download,
   PieChart,
+  Search,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -130,6 +131,8 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     facts: [],
     aiSummary: null,
   });
+  const [txSearch, setTxSearch] = useState('');
+  const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshingHoldings, setRefreshingHoldings] = useState(false);
@@ -165,7 +168,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       }
 
       setSummary(await nwRes.json());
-      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 25));
+      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 50));
       if (assetRes.ok) setAssets(await assetRes.json());
       if (liabRes.ok) setLiabilities(await liabRes.json());
       if (holdRes.ok) setHoldings(await holdRes.json());
@@ -181,6 +184,20 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     loadData();
   }, [loadData]);
 
+  const cashflow30d = useMemo(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    let income = 0;
+    let expense = 0;
+    for (const tx of transactions) {
+      const ts = new Date(tx.occurredAt).getTime();
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      const amt = Number(tx.amount);
+      if (tx.type === 'INCOME' || tx.type === 'REFUND') income += amt;
+      if (tx.type === 'EXPENSE') expense += amt;
+    }
+    return { income, expense, net: income - expense };
+  }, [transactions]);
+
   const categoryChartData = useMemo(() => {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const totals: Record<string, number> = {};
@@ -195,6 +212,16 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       .map(([category, amount]) => ({ category, amount }))
       .sort((a, b) => b.amount - a.amount);
   }, [transactions]);
+
+  const filteredTransactions = useMemo(() => {
+    const q = txSearch.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (txTypeFilter !== 'ALL' && tx.type !== txTypeFilter) return false;
+      if (!q) return true;
+      const hay = `${tx.merchant ?? ''} ${tx.category?.name ?? ''} ${tx.type} ${tx.source}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [transactions, txSearch, txTypeFilter]);
 
   const handleSnapshot = async () => {
     if (!userId) return;
@@ -278,7 +305,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     downloadCsv(
       'transactions-inr.csv',
       ['Occurred At', 'Type', 'Source', 'Merchant', 'Category', 'Amount (INR)'],
-      transactions.map((t) => [
+      filteredTransactions.map((t) => [
         t.occurredAt,
         t.type,
         t.source,
@@ -397,6 +424,32 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           </div>
           <p className="mt-2 text-2xl font-semibold tabular-nums text-rose-700">
             {formatInr(summary.totalLiabilities)}
+          </p>
+        </div>
+      </section>
+
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <p className="text-xs text-slate-500">30-Day Income</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums text-emerald-700">
+            +{formatInr(cashflow30d.income)}
+          </p>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <p className="text-xs text-slate-500">30-Day Expenses</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums text-rose-700">
+            -{formatInr(cashflow30d.expense)}
+          </p>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <p className="text-xs text-slate-500">30-Day Net Cashflow</p>
+          <p
+            className={`mt-1 text-lg font-semibold tabular-nums ${
+              cashflow30d.net >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            }`}
+          >
+            {cashflow30d.net >= 0 ? '+' : ''}
+            {formatInr(cashflow30d.net)}
           </p>
         </div>
       </section>
@@ -626,23 +679,46 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
         </section>
       </div>
 
-      <section className="bg-white p-5 rounded-xl border border-slate-200">
-        <div className="flex items-center justify-between gap-2 mb-3">
+      <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <h2 className="text-base font-semibold">Recent Transactions</h2>
-          <button
-            type="button"
-            onClick={handleExportTransactions}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+              <input
+                type="text"
+                value={txSearch}
+                onChange={(e) => setTxSearch(e.target.value)}
+                placeholder="Search merchant or category..."
+                className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <select
+              value={txTypeFilter}
+              onChange={(e) => setTxTypeFilter(e.target.value)}
+              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="ALL">All Types</option>
+              <option value="EXPENSE">Expense</option>
+              <option value="INCOME">Income</option>
+              <option value="INVESTMENT">Investment</option>
+              <option value="LOAN_REPAYMENT">Loan Repayment</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleExportTransactions}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
+          </div>
         </div>
-        {transactions.length === 0 ? (
-          <p className="text-sm text-slate-500">No transactions recorded yet.</p>
+        {filteredTransactions.length === 0 ? (
+          <p className="text-sm text-slate-500">No matching transactions found.</p>
         ) : (
           <div className="divide-y divide-slate-100">
-            {transactions.map((tx) => {
+            {filteredTransactions.map((tx) => {
               const isCredit = tx.type === 'INCOME' || tx.type === 'REFUND';
               return (
                 <div key={tx.id} className="py-3 flex items-center justify-between gap-4">
