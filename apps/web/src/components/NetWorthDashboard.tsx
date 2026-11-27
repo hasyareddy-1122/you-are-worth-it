@@ -104,6 +104,7 @@ type CashflowRange = '7D' | '30D' | 'ALL';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 const BUDGET_STORAGE_KEY = 'yaw_category_budgets_inr_v1';
 const SNAPSHOT_NOTES_KEY = 'yaw_snapshot_notes_v1';
+const NET_WORTH_GOAL_KEY = 'yaw_net_worth_goal_inr_v1';
 
 function escapeCsvCell(val: unknown): string {
   const str = String(val ?? '');
@@ -156,6 +157,16 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       return {};
     }
   });
+  const [netWorthGoal, setNetWorthGoal] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem(NET_WORTH_GOAL_KEY);
+      const parsed = raw ? Number(raw) : NaN;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
   const [snapshotNoteInput, setSnapshotNoteInput] = useState('');
   const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30D');
   const [historyMode, setHistoryMode] = useState<'NET_WORTH' | 'BREAKDOWN'>('NET_WORTH');
@@ -179,6 +190,19 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     setSnapshotNotes(next);
     try {
       window.localStorage.setItem(SNAPSHOT_NOTES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const persistNetWorthGoal = useCallback((next: number | null) => {
+    setNetWorthGoal(next);
+    try {
+      if (next === null) {
+        window.localStorage.removeItem(NET_WORTH_GOAL_KEY);
+      } else {
+        window.localStorage.setItem(NET_WORTH_GOAL_KEY, String(next));
+      }
     } catch {
       // ignore storage quota errors
     }
@@ -311,6 +335,19 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       return hay.includes(q);
     });
   }, [transactions, txSearch, txTypeFilter]);
+
+  const handleSetNetWorthGoal = () => {
+    const initial = netWorthGoal ?? 1000000;
+    const raw = window.prompt('Set target Net Worth goal (₹):', String(initial));
+    if (raw === null) return;
+    if (raw.trim() === '') {
+      persistNetWorthGoal(null);
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    persistNetWorthGoal(parsed);
+  };
 
   const handleSetBudget = (category: string) => {
     const currentVal = budgets[category] ?? 5000;
@@ -493,6 +530,13 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
   const rangeLabel =
     cashflowRange === '7D' ? '7-Day' : cashflowRange === '30D' ? '30-Day' : 'All-Time';
 
+  const currentNetWorthNum = Number(summary.netWorth);
+  const goalPct =
+    netWorthGoal && netWorthGoal > 0
+      ? Math.max(0, Math.min(100, Math.round((currentNetWorthNum / netWorthGoal) * 100)))
+      : null;
+  const goalGap = netWorthGoal && netWorthGoal > 0 ? netWorthGoal - currentNetWorthNum : null;
+
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -532,14 +576,40 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       </header>
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2.5">
           <div className="flex items-center justify-between text-sm text-slate-500">
             <span>Net Worth</span>
             <TrendingUp className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="mt-2 text-2xl font-semibold tabular-nums">
+          <p className="text-2xl font-semibold tabular-nums">
             {formatInr(summary.netWorth)}
           </p>
+          <div className="pt-1 border-t border-slate-100 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">
+                {netWorthGoal && goalPct !== null && goalGap !== null
+                  ? `Goal ${formatInr(netWorthGoal)} (${goalPct}%) • ${
+                      goalGap <= 0 ? 'Reached' : `${formatInr(goalGap)} to go`
+                    }`
+                  : 'No net-worth goal set'}
+              </span>
+              <button
+                type="button"
+                onClick={handleSetNetWorthGoal}
+                className="text-indigo-600 hover:underline font-medium"
+              >
+                {netWorthGoal ? 'Edit Goal' : 'Set Goal'}
+              </button>
+            </div>
+            {netWorthGoal && goalPct !== null && (
+              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-600 transition-all"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200">
