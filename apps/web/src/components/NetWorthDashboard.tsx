@@ -76,6 +76,7 @@ interface LiabilityItem {
   lender: string;
   outstandingBalance: string;
   interestRateAnnual: string;
+  emiAmount?: string | null;
 }
 
 interface HoldingItem {
@@ -219,6 +220,26 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     }
     return { income, expense, net: income - expense };
   }, [transactions]);
+
+  const debtMetrics = useMemo(() => {
+    let totalEmi = 0;
+    let totalBalance = 0;
+    let weightedRateSum = 0;
+    for (const l of liabilities) {
+      const bal = Number(l.outstandingBalance);
+      const rate = Number(l.interestRateAnnual);
+      const emi = Number(l.emiAmount ?? 0);
+      if (Number.isFinite(bal) && bal > 0) {
+        totalBalance += bal;
+        if (Number.isFinite(rate)) weightedRateSum += bal * rate;
+      }
+      if (Number.isFinite(emi) && emi > 0) {
+        totalEmi += emi;
+      }
+    }
+    const weightedApr = totalBalance > 0 ? weightedRateSum / totalBalance : 0;
+    return { totalEmi, weightedApr };
+  }, [liabilities]);
 
   const categoryChartData = useMemo(() => {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -799,8 +820,13 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           </div>
         </section>
 
-        <section className="bg-white p-5 rounded-xl border border-slate-200">
-          <h2 className="text-base font-semibold mb-3">Liabilities</h2>
+        <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Liabilities</h2>
+            <span className="text-xs text-slate-500 tabular-nums">
+              EMI {formatInr(debtMetrics.totalEmi)}/mo • Wtd APR {debtMetrics.weightedApr.toFixed(2)}%
+            </span>
+          </div>
           <div className="divide-y divide-slate-100">
             {liabilities.map((l) => (
               <div key={l.id} className="py-2.5 flex items-center justify-between gap-3">
@@ -808,6 +834,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                   <p className="text-sm font-medium">{l.name}</p>
                   <p className="text-xs text-slate-500">
                     {l.lender} • {l.interestRateAnnual}% p.a.
+                    {l.emiAmount ? ` • EMI ${formatInr(l.emiAmount)}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
