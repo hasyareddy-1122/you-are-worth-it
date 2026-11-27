@@ -29,6 +29,7 @@ import {
   Search,
   Layers,
   Target,
+  RotateCcw,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -207,6 +208,17 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       // ignore storage quota errors
     }
   }, []);
+
+  const handleResetLocalPreferences = useCallback(() => {
+    persistBudgets({});
+    persistSnapshotNotes({});
+    persistNetWorthGoal(null);
+    setSnapshotNoteInput('');
+    setTxSearch('');
+    setTxTypeFilter('ALL');
+    setCashflowRange('30D');
+    setHistoryMode('NET_WORTH');
+  }, [persistBudgets, persistSnapshotNotes, persistNetWorthGoal]);
 
   const resolveUserId = useCallback(async (): Promise<string> => {
     if (userId) return userId;
@@ -555,6 +567,14 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
             placeholder="Snapshot note (optional)..."
             className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white w-48"
           />
+          <button
+            type="button"
+            onClick={handleResetLocalPreferences}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset Preferences
+          </button>
           <button
             type="button"
             onClick={handleExportSnapshots}
