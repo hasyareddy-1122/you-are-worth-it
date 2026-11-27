@@ -27,6 +27,7 @@ import {
   Download,
   PieChart,
   Search,
+  Layers,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -212,6 +213,21 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       .map(([category, amount]) => ({ category, amount }))
       .sort((a, b) => b.amount - a.amount);
   }, [transactions]);
+
+  const allocationChartData = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const a of assets) {
+      totals[a.category] = (totals[a.category] ?? 0) + Number(a.currentValue);
+    }
+    for (const h of holdings) {
+      const key = `HOLDINGS_${h.instrumentType}`;
+      totals[key] = (totals[key] ?? 0) + Number(h.currentValue);
+    }
+    return Object.entries(totals)
+      .map(([bucket, value]) => ({ bucket, value }))
+      .filter((item) => item.value > 0)
+      .sort((a, b) => b.value - a.value);
+  }, [assets, holdings]);
 
   const filteredTransactions = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
@@ -523,31 +539,59 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
         </section>
       </div>
 
-      <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-        <h2 className="text-base font-semibold flex items-center gap-2">
-          <PieChart className="w-4 h-4 text-emerald-600" />
-          30-Day Expense by Category
-        </h2>
-        {categoryChartData.length === 0 ? (
-          <p className="text-sm text-slate-500">No 30-day expenses recorded yet.</p>
-        ) : (
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="category" tick={{ fontSize: 12 }} />
-                <YAxis
-                  tickFormatter={(val) => formatInr(val, false)}
-                  tick={{ fontSize: 12 }}
-                  width={105}
-                />
-                <Tooltip formatter={(val: number) => formatInr(val)} />
-                <Bar dataKey="amount" fill="#0f172a" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </section>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <PieChart className="w-4 h-4 text-emerald-600" />
+            30-Day Expense by Category
+          </h2>
+          {categoryChartData.length === 0 ? (
+            <p className="text-sm text-slate-500">No 30-day expenses recorded yet.</p>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="category" tick={{ fontSize: 12 }} />
+                  <YAxis
+                    tickFormatter={(val) => formatInr(val, false)}
+                    tick={{ fontSize: 12 }}
+                    width={105}
+                  />
+                  <Tooltip formatter={(val: number) => formatInr(val)} />
+                  <Bar dataKey="amount" fill="#0f172a" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+
+        <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600" />
+            Asset &amp; Holdings Allocation
+          </h2>
+          {allocationChartData.length === 0 ? (
+            <p className="text-sm text-slate-500">No active assets or holdings to display.</p>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={allocationChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
+                  <YAxis
+                    tickFormatter={(val) => formatInr(val, false)}
+                    tick={{ fontSize: 12 }}
+                    width={105}
+                  />
+                  <Tooltip formatter={(val: number) => formatInr(val)} />
+                  <Bar dataKey="value" fill="#2563eb" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+      </div>
 
       <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
         <div className="flex items-center justify-between gap-2">
