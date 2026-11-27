@@ -22,6 +22,14 @@ const createTxnSchema = z.object({
   occurredAt: z.string().datetime().optional(),
 });
 
+const updateTxnSchema = z.object({
+  amount: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  type: z.nativeEnum(TransactionType).optional(),
+  merchant: z.string().max(120).optional().nullable(),
+  description: z.string().max(300).optional().nullable(),
+  categoryName: z.string().optional(),
+});
+
 const smsIngestSchema = z.object({
   userId: z.string().min(1),
   sender: z.string().min(1).max(60),
@@ -94,6 +102,56 @@ transactionsRouter.post('/', async (req, res) => {
   });
 
   res.status(201).json({ transaction: txn, classification });
+});
+
+transactionsRouter.patch('/:id', async (req, res) => {
+  const parsed = updateTxnSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  const existing = await prisma.transaction.findUnique({ where: { id: req.params.id } });
+  if (!existing) {
+    return res.status(404).json({ error: 'Transaction not found' });
+  }
+
+  let categoryId = existing.categoryId;
+  let isUserOverride = existing.isUserOverride;
+  if (parsed.data.categoryName) {
+    const cat = await prisma.transactionCategory.findUnique({
+      where: { name: parsed.data.categoryName },
+    });
+    if (cat) {
+      categoryId = cat.id;
+      isUserOverride = true;
+    }
+  }
+
+  const updated = await prisma.transaction.update({
+    where: { id: req.params.id },
+    data: {
+      amount: parsed.data.amount ?? existing.amount,
+      type: parsed.data.type ?? existing.type,
+      merchant: parsed.data.merchant !== undefined ? parsed.data.merchant : existing.merchant,
+      description:
+        parsed.data.description !== undefined ? parsed.data.description : existing.description,
+      categoryId,
+      isUserOverride,
+    },
+    include: { category: true },
+  });
+
+  res.json(updated);
+});
+
+transactionsRouter.delete('/:id', async (req, res) => {
+  const existing = await prisma.transaction.findUnique({ where: { id: req.params.id } });
+  if (!existing) {
+    return res.status(404).json({ error: 'Transaction not found' });
+  }
+
+  await prisma.transaction.delete({ where: { id: req.params.id } });
+  res.json({ deleted: true, id: req.params.id });
 });
 
 transactionsRouter.post('/sms-ingest', async (req, res) => {

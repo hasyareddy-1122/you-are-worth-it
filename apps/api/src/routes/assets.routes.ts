@@ -15,6 +15,13 @@ const createAssetSchema = z.object({
   valuationSource: z.string().min(1).default('MANUAL'),
 });
 
+const updateAssetSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  category: z.nativeEnum(AssetCategoryType).optional(),
+  currentValue: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  valuationSource: z.string().min(1).optional(),
+});
+
 assetsRouter.get('/user/:userId', async (req, res) => {
   const assets = await prisma.asset.findMany({
     where: { userId: req.params.userId, isActive: true },
@@ -37,6 +44,28 @@ assetsRouter.post('/', async (req, res) => {
   });
   await recordValuationSnapshot(parsed.data.userId, 'ASSET_CHANGE');
   res.status(201).json(asset);
+});
+
+assetsRouter.patch('/:id', async (req, res) => {
+  const parsed = updateAssetSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  const existing = await prisma.asset.findUnique({ where: { id: req.params.id } });
+  if (!existing || !existing.isActive) {
+    return res.status(404).json({ error: 'Asset not found' });
+  }
+
+  const updated = await prisma.asset.update({
+    where: { id: req.params.id },
+    data: {
+      ...parsed.data,
+      lastValuedAt: parsed.data.currentValue ? new Date() : existing.lastValuedAt,
+    },
+  });
+  await recordValuationSnapshot(existing.userId, 'ASSET_CHANGE');
+  res.json(updated);
 });
 
 assetsRouter.delete('/:id', async (req, res) => {

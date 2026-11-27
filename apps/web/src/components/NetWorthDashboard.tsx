@@ -20,6 +20,9 @@ import {
   Sparkles,
   AlertTriangle,
   BarChart3,
+  Trash2,
+  Pencil,
+  Download,
 } from 'lucide-react';
 import { formatInr } from '../lib/formatInr';
 import { QuickAddPanel } from './QuickAddPanel';
@@ -91,6 +94,28 @@ interface InsightFact {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
+function escapeCsvCell(val: unknown): string {
+  const str = String(val ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
+  const csvLines = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+  ];
+  const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function NetWorthDashboard({ initialUserId }: { initialUserId?: string }) {
   const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
   const [summary, setSummary] = useState<NetWorthPayload | null>(null);
@@ -137,7 +162,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       }
 
       setSummary(await nwRes.json());
-      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 8));
+      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 12));
       if (assetRes.ok) setAssets(await assetRes.json());
       if (liabRes.ok) setLiabilities(await liabRes.json());
       if (holdRes.ok) setHoldings(await holdRes.json());
@@ -177,6 +202,58 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     } finally {
       setRefreshingHoldings(false);
     }
+  };
+
+  const handleEditAssetValue = async (asset: AssetItem) => {
+    const nextRaw = window.prompt(`Update current value (₹) for "${asset.name}":`, asset.currentValue);
+    if (!nextRaw) return;
+    const parsed = Number(nextRaw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    await fetch(`${API_BASE}/api/assets/${encodeURIComponent(asset.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentValue: parsed.toFixed(2) }),
+    });
+    await loadData();
+  };
+
+  const handleDeleteAsset = async (assetId: string) => {
+    await fetch(`${API_BASE}/api/assets/${encodeURIComponent(assetId)}`, {
+      method: 'DELETE',
+    });
+    await loadData();
+  };
+
+  const handleDeleteTransaction = async (txnId: string) => {
+    await fetch(`${API_BASE}/api/transactions/${encodeURIComponent(txnId)}`, {
+      method: 'DELETE',
+    });
+    await loadData();
+  };
+
+  const handleExportTransactions = () => {
+    downloadCsv(
+      'transactions-inr.csv',
+      ['Occurred At', 'Type', 'Source', 'Merchant', 'Category', 'Amount (INR)'],
+      transactions.map((t) => [
+        t.occurredAt,
+        t.type,
+        t.source,
+        t.merchant ?? '',
+        t.category?.name ?? 'Uncategorized',
+        t.amount,
+      ])
+    );
+  };
+
+  const handleExportSnapshots = () => {
+    if (!summary) return;
+    downloadCsv(
+      'net-worth-history-inr.csv',
+      ['Captured At', 'Total Assets (INR)', 'Total Liabilities (INR)', 'Net Worth (INR)'],
+      summary.history.map((h) => [h.capturedAt, h.totalAssets, h.totalLiabilities, h.netWorth])
+    );
   };
 
   if (loading) {
@@ -229,15 +306,25 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
             Updated {new Date(summary.calculatedAt).toLocaleString('en-IN')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSnapshot}
-          disabled={refreshing}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          {refreshing ? 'Snapping...' : 'Save Snapshot'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportSnapshots}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export History CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleSnapshot}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Snapping...' : 'Save Snapshot'}
+          </button>
+        </div>
       </header>
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -383,11 +470,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                     <p className="text-sm font-semibold text-indigo-700">
                       {formatInr(h.currentValue)}
                     </p>
-                    <p
-                      className={`text-xs ${
-                        pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                      }`}
-                    >
+                    <p className={`text-xs ${pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {pnl >= 0 ? '+' : ''}
                       {formatInr(pnl)}
                     </p>
@@ -404,16 +487,34 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
           <h2 className="text-base font-semibold mb-3">Assets</h2>
           <div className="divide-y divide-slate-100">
             {assets.map((a) => (
-              <div key={a.id} className="py-2.5 flex items-center justify-between">
+              <div key={a.id} className="py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium">{a.name}</p>
                   <p className="text-xs text-slate-500">
                     {a.category} • {a.valuationSource}
                   </p>
                 </div>
-                <span className="text-sm font-semibold tabular-nums text-blue-700">
-                  {formatInr(a.currentValue)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold tabular-nums text-blue-700">
+                    {formatInr(a.currentValue)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleEditAssetValue(a)}
+                    aria-label={`Edit ${a.name}`}
+                    className="p-1.5 text-slate-500 hover:text-slate-800 rounded"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAsset(a.id)}
+                    aria-label={`Delete ${a.name}`}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -440,7 +541,17 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       </div>
 
       <section className="bg-white p-5 rounded-xl border border-slate-200">
-        <h2 className="text-base font-semibold mb-3">Recent Transactions</h2>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2 className="text-base font-semibold">Recent Transactions</h2>
+          <button
+            type="button"
+            onClick={handleExportTransactions}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+        </div>
         {transactions.length === 0 ? (
           <p className="text-sm text-slate-500">No transactions recorded yet.</p>
         ) : (
@@ -462,14 +573,24 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`text-sm font-semibold tabular-nums ${
-                      isCredit ? 'text-emerald-700' : 'text-slate-900'
-                    }`}
-                  >
-                    {isCredit ? '+' : '-'}
-                    {formatInr(tx.amount)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`text-sm font-semibold tabular-nums ${
+                        isCredit ? 'text-emerald-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {isCredit ? '+' : '-'}
+                      {formatInr(tx.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTransaction(tx.id)}
+                      aria-label="Delete transaction"
+                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })}
