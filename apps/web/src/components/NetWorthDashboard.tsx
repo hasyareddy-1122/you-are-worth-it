@@ -99,6 +99,8 @@ interface InsightFact {
   metricValue?: string;
 }
 
+type CashflowRange = '7D' | '30D' | 'ALL';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 const BUDGET_STORAGE_KEY = 'yaw_category_budgets_inr_v1';
 const SNAPSHOT_NOTES_KEY = 'yaw_snapshot_notes_v1';
@@ -155,6 +157,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     }
   });
   const [snapshotNoteInput, setSnapshotNoteInput] = useState('');
+  const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30D');
   const [historyMode, setHistoryMode] = useState<'NET_WORTH' | 'BREAKDOWN'>('NET_WORTH');
   const [txSearch, setTxSearch] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
@@ -227,19 +230,30 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     loadData();
   }, [loadData]);
 
-  const cashflow30d = useMemo(() => {
-    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const rangeCutoffMs = useMemo(() => {
+    if (cashflowRange === 'ALL') return null;
+    const days = cashflowRange === '7D' ? 7 : 30;
+    return Date.now() - days * 24 * 60 * 60 * 1000;
+  }, [cashflowRange]);
+
+  const rangedTransactions = useMemo(() => {
+    if (rangeCutoffMs === null) return transactions;
+    return transactions.filter((tx) => {
+      const ts = new Date(tx.occurredAt).getTime();
+      return !Number.isFinite(ts) || ts >= rangeCutoffMs;
+    });
+  }, [transactions, rangeCutoffMs]);
+
+  const cashflowMetrics = useMemo(() => {
     let income = 0;
     let expense = 0;
-    for (const tx of transactions) {
-      const ts = new Date(tx.occurredAt).getTime();
-      if (Number.isFinite(ts) && ts < cutoff) continue;
+    for (const tx of rangedTransactions) {
       const amt = Number(tx.amount);
       if (tx.type === 'INCOME' || tx.type === 'REFUND') income += amt;
       if (tx.type === 'EXPENSE') expense += amt;
     }
     return { income, expense, net: income - expense };
-  }, [transactions]);
+  }, [rangedTransactions]);
 
   const debtMetrics = useMemo(() => {
     let totalEmi = 0;
@@ -262,19 +276,16 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
   }, [liabilities]);
 
   const categoryChartData = useMemo(() => {
-    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const totals: Record<string, number> = {};
-    for (const tx of transactions) {
+    for (const tx of rangedTransactions) {
       if (tx.type !== 'EXPENSE') continue;
-      const ts = new Date(tx.occurredAt).getTime();
-      if (Number.isFinite(ts) && ts < cutoff) continue;
       const name = tx.category?.name ?? 'Uncategorized';
       totals[name] = (totals[name] ?? 0) + Number(tx.amount);
     }
     return Object.entries(totals)
       .map(([category, amount]) => ({ category, amount }))
       .sort((a, b) => b.amount - a.amount);
-  }, [transactions]);
+  }, [rangedTransactions]);
 
   const allocationChartData = useMemo(() => {
     const totals: Record<string, number> = {};
@@ -303,7 +314,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
 
   const handleSetBudget = (category: string) => {
     const currentVal = budgets[category] ?? 5000;
-    const raw = window.prompt(`Set 30-day budget (₹) for "${category}":`, String(currentVal));
+    const raw = window.prompt(`Set budget (₹) for "${category}":`, String(currentVal));
     if (!raw) return;
     const parsed = Number(raw);
     if (!Number.isFinite(parsed) || parsed <= 0) return;
@@ -479,6 +490,8 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
   const latestSnapshot = summary.history[summary.history.length - 1];
   const latestNote =
     (latestSnapshot && snapshotNotes[latestSnapshot.id]) || snapshotNotes.latest || null;
+  const rangeLabel =
+    cashflowRange === '7D' ? '7-Day' : cashflowRange === '30D' ? '30-Day' : 'All-Time';
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -550,29 +563,50 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
         </div>
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <p className="text-xs text-slate-500">30-Day Income</p>
-          <p className="mt-1 text-lg font-semibold tabular-nums text-emerald-700">
-            +{formatInr(cashflow30d.income)}
-          </p>
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-slate-500">{rangeLabel} Cashflow</span>
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs font-medium">
+            {(['7D', '30D', 'ALL'] as CashflowRange[]).map((rng) => (
+              <button
+                key={rng}
+                type="button"
+                onClick={() => setCashflowRange(rng)}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  cashflowRange === rng
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {rng}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <p className="text-xs text-slate-500">30-Day Expenses</p>
-          <p className="mt-1 text-lg font-semibold tabular-nums text-rose-700">
-            -{formatInr(cashflow30d.expense)}
-          </p>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <p className="text-xs text-slate-500">30-Day Net Cashflow</p>
-          <p
-            className={`mt-1 text-lg font-semibold tabular-nums ${
-              cashflow30d.net >= 0 ? 'text-emerald-700' : 'text-rose-700'
-            }`}
-          >
-            {cashflow30d.net >= 0 ? '+' : ''}
-            {formatInr(cashflow30d.net)}
-          </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-500">{rangeLabel} Income</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums text-emerald-700">
+              +{formatInr(cashflowMetrics.income)}
+            </p>
+          </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-500">{rangeLabel} Expenses</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums text-rose-700">
+              -{formatInr(cashflowMetrics.expense)}
+            </p>
+          </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-500">{rangeLabel} Net Cashflow</p>
+            <p
+              className={`mt-1 text-lg font-semibold tabular-nums ${
+                cashflowMetrics.net >= 0 ? 'text-emerald-700' : 'text-rose-700'
+              }`}
+            >
+              {cashflowMetrics.net >= 0 ? '+' : ''}
+              {formatInr(cashflowMetrics.net)}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -696,10 +730,10 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
         <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
           <h2 className="text-base font-semibold flex items-center gap-2">
             <PieChart className="w-4 h-4 text-emerald-600" />
-            30-Day Expense by Category
+            {rangeLabel} Expense by Category
           </h2>
           {categoryChartData.length === 0 ? (
-            <p className="text-sm text-slate-500">No 30-day expenses recorded yet.</p>
+            <p className="text-sm text-slate-500">No expenses recorded for this period.</p>
           ) : (
             <>
               <div className="h-56 w-full">
