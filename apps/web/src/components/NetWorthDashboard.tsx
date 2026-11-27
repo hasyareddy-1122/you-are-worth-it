@@ -132,6 +132,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
     facts: [],
     aiSummary: null,
   });
+  const [historyMode, setHistoryMode] = useState<'NET_WORTH' | 'BREAKDOWN'>('NET_WORTH');
   const [txSearch, setTxSearch] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
@@ -473,8 +474,34 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
       <QuickAddPanel userId={userId} onCreated={loadData} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200">
-          <h2 className="text-base font-semibold mb-4">Historical Net Worth</h2>
+        <section className="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Historical Net Worth</h2>
+            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setHistoryMode('NET_WORTH')}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  historyMode === 'NET_WORTH'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Net Worth
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryMode('BREAKDOWN')}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  historyMode === 'BREAKDOWN'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Assets vs Liabilities
+              </button>
+            </div>
+          </div>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData}>
@@ -486,14 +513,35 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                   width={105}
                 />
                 <Tooltip formatter={(val: number) => formatInr(val)} />
-                <Area
-                  type="monotone"
-                  dataKey="netWorth"
-                  stroke="#059669"
-                  fill="#a7f3d0"
-                  fillOpacity={0.35}
-                  strokeWidth={2}
-                />
+                {historyMode === 'NET_WORTH' ? (
+                  <Area
+                    type="monotone"
+                    dataKey="netWorth"
+                    stroke="#059669"
+                    fill="#a7f3d0"
+                    fillOpacity={0.35}
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="assets"
+                      stroke="#2563eb"
+                      fill="#93c5fd"
+                      fillOpacity={0.25}
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="liabilities"
+                      stroke="#e11d48"
+                      fill="#fda4af"
+                      fillOpacity={0.25}
+                      strokeWidth={2}
+                    />
+                  </>
+                )}
               </AreaChart>
             </ResponsiveContainer>
           </div>
