@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { recordValuationSnapshot } from '../services/netWorthEngine';
-import { refreshHoldingsForUser } from '../workers/scheduler';
+import { refreshHoldingsForUser, refreshNonMarketAssetsForUser } from '../workers/scheduler';
 
 const prisma = new PrismaClient();
 export const investmentsRouter = Router();
@@ -73,6 +73,7 @@ investmentsRouter.post('/', async (req, res) => {
 
 investmentsRouter.post('/user/:userId/refresh', async (req, res) => {
   const updatedCount = await refreshHoldingsForUser(req.params.userId);
+  const updatedAssetsCount = await refreshNonMarketAssetsForUser(req.params.userId);
   const snapshot = await recordValuationSnapshot(req.params.userId, 'HOLDINGS_REFRESH');
-  res.json({ updatedCount, snapshot });
+  res.json({ updatedCount, updatedAssetsCount, snapshot });
 });

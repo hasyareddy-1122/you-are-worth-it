@@ -68,6 +68,8 @@ interface AssetItem {
   category: string;
   currentValue: string;
   valuationSource: string;
+  isStale?: boolean;
+  lastValuedAt?: string;
 }
 
 interface LiabilityItem {
@@ -90,6 +92,7 @@ interface HoldingItem {
   currentPrice: string;
   currentValue: string;
   isStale: boolean;
+  lastSyncedAt?: string | null;
 }
 
 interface InsightFact {
@@ -933,6 +936,12 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
               const avg = Number(h.avgBuyPrice);
               const cur = Number(h.currentPrice);
               const pnl = (cur - avg) * qty;
+              const syncedLabel = h.lastSyncedAt
+                ? ` • Synced ${new Date(h.lastSyncedAt).toLocaleTimeString('en-IN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : '';
               return (
                 <div key={h.id} className="py-2.5 flex items-center justify-between gap-4">
                   <div>
@@ -942,6 +951,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                     <p className="text-xs text-slate-500">
                       {h.instrumentType} • Qty {h.quantity} • Avg {formatInr(h.avgBuyPrice)} • LTP{' '}
                       {formatInr(h.currentPrice)}
+                      {syncedLabel}
                       {h.isStale ? ' • Stale' : ''}
                     </p>
                   </div>
@@ -971,6 +981,7 @@ export function NetWorthDashboard({ initialUserId }: { initialUserId?: string })
                   <p className="text-sm font-medium">{a.name}</p>
                   <p className="text-xs text-slate-500">
                     {a.category} • {a.valuationSource}
+                    {a.isStale ? ' • Stale' : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
