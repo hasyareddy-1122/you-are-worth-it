@@ -1,0 +1,481 @@
+'use client';
+
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
+import {
+  TrendingUp,
+  Wallet,
+  CreditCard,
+  RefreshCw,
+  ArrowUpRight,
+  ArrowDownRight,
+  Sparkles,
+  AlertTriangle,
+  BarChart3,
+} from 'lucide-react';
+import { formatInr } from '../lib/formatInr';
+import { QuickAddPanel } from './QuickAddPanel';
+
+interface SnapshotRecord {
+  id: string;
+  totalAssets: string;
+  totalLiabilities: string;
+  netWorth: string;
+  capturedAt: string;
+}
+
+interface NetWorthPayload {
+  userId: string;
+  currency: string;
+  totalAssets: string;
+  totalLiabilities: string;
+  netWorth: string;
+  calculatedAt: string;
+  history: SnapshotRecord[];
+}
+
+interface TransactionItem {
+  id: string;
+  amount: string;
+  type: string;
+  source: string;
+  merchant: string | null;
+  occurredAt: string;
+  category?: { name: string } | null;
+}
+
+interface AssetItem {
+  id: string;
+  name: string;
+  category: string;
+  currentValue: string;
+  valuationSource: string;
+}
+
+interface LiabilityItem {
+  id: string;
+  name: string;
+  type: string;
+  lender: string;
+  outstandingBalance: string;
+  interestRateAnnual: string;
+}
+
+interface HoldingItem {
+  id: string;
+  symbol: string;
+  name: string;
+  instrumentType: string;
+  quantity: string;
+  avgBuyPrice: string;
+  currentPrice: string;
+  currentValue: string;
+  isStale: boolean;
+}
+
+interface InsightFact {
+  id: string;
+  severity: 'INFO' | 'POSITIVE' | 'WARNING';
+  title: string;
+  detail: string;
+  metricValue?: string;
+}
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+export function NetWorthDashboard({ initialUserId }: { initialUserId?: string }) {
+  const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
+  const [summary, setSummary] = useState<NetWorthPayload | null>(null);
+  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [assets, setAssets] = useState<AssetItem[]>([]);
+  const [liabilities, setLiabilities] = useState<LiabilityItem[]>([]);
+  const [holdings, setHoldings] = useState<HoldingItem[]>([]);
+  const [insights, setInsights] = useState<{ facts: InsightFact[]; aiSummary: string | null }>({
+    facts: [],
+    aiSummary: null,
+  });
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshingHoldings, setRefreshingHoldings] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const resolveUserId = useCallback(async (): Promise<string> => {
+    if (userId) return userId;
+    const res = await fetch(`${API_BASE}/api/auth/demo-user`);
+    if (res.ok) {
+      const data = await res.json();
+      setUserId(data.user.id);
+      return data.user.id;
+    }
+    throw new Error('Could not resolve user ID. Seed the demo user or log in.');
+  }, [userId]);
+
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const activeUserId = await resolveUserId();
+
+      const [nwRes, txRes, assetRes, liabRes, holdRes, insightRes] = await Promise.all([
+        fetch(`${API_BASE}/api/net-worth/${encodeURIComponent(activeUserId)}`),
+        fetch(`${API_BASE}/api/transactions/user/${encodeURIComponent(activeUserId)}`),
+        fetch(`${API_BASE}/api/assets/user/${encodeURIComponent(activeUserId)}`),
+        fetch(`${API_BASE}/api/liabilities/user/${encodeURIComponent(activeUserId)}`),
+        fetch(`${API_BASE}/api/investments/user/${encodeURIComponent(activeUserId)}`),
+        fetch(`${API_BASE}/api/insights/user/${encodeURIComponent(activeUserId)}`),
+      ]);
+
+      if (!nwRes.ok) {
+        throw new Error(`Net worth request failed (${nwRes.status})`);
+      }
+
+      setSummary(await nwRes.json());
+      if (txRes.ok) setTransactions((await txRes.json()).slice(0, 8));
+      if (assetRes.ok) setAssets(await assetRes.json());
+      if (liabRes.ok) setLiabilities(await liabRes.json());
+      if (holdRes.ok) setHoldings(await holdRes.json());
+      if (insightRes.ok) setInsights(await insightRes.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load dashboard data');
+    } finally {
+      setLoading(false);
+    }
+  }, [resolveUserId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleSnapshot = async () => {
+    if (!userId) return;
+    try {
+      setRefreshing(true);
+      await fetch(`${API_BASE}/api/net-worth/${encodeURIComponent(userId)}/snapshot`, {
+        method: 'POST',
+      });
+      await loadData();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleRefreshHoldings = async () => {
+    if (!userId) return;
+    try {
+      setRefreshingHoldings(true);
+      await fetch(`${API_BASE}/api/investments/user/${encodeURIComponent(userId)}/refresh`, {
+        method: 'POST',
+      });
+      await loadData();
+    } finally {
+      setRefreshingHoldings(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-6 space-y-6 max-w-7xl mx-auto">
+        <div className="h-8 w-64 bg-slate-200 rounded animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="h-28 bg-slate-200 rounded-xl animate-pulse" />
+          <div className="h-28 bg-slate-200 rounded-xl animate-pulse" />
+          <div className="h-28 bg-slate-200 rounded-xl animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !summary || !userId) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="bg-white border border-rose-200 rounded-xl p-6 space-y-3">
+          <h2 className="text-lg font-semibold text-rose-700">Unable to load net worth</h2>
+          <p className="text-sm text-slate-600">{error ?? 'No summary returned from API.'}</p>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-4 py-2 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const chartData = summary.history.map((pt) => ({
+    label: new Date(pt.capturedAt).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+    }),
+    netWorth: Number(pt.netWorth),
+    assets: Number(pt.totalAssets),
+    liabilities: Number(pt.totalLiabilities),
+  }));
+
+  return (
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">You Are Worth It</h1>
+          <p className="text-sm text-slate-600">
+            Updated {new Date(summary.calculatedAt).toLocaleString('en-IN')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleSnapshot}
+          disabled={refreshing}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Snapping...' : 'Save Snapshot'}
+        </button>
+      </header>
+
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between text-sm text-slate-500">
+            <span>Net Worth</span>
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="mt-2 text-2xl font-semibold tabular-nums">
+            {formatInr(summary.netWorth)}
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between text-sm text-slate-500">
+            <span>Total Assets</span>
+            <Wallet className="w-4 h-4 text-blue-600" />
+          </div>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-blue-700">
+            {formatInr(summary.totalAssets)}
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between text-sm text-slate-500">
+            <span>Total Liabilities</span>
+            <CreditCard className="w-4 h-4 text-rose-600" />
+          </div>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-rose-700">
+            {formatInr(summary.totalLiabilities)}
+          </p>
+        </div>
+      </section>
+
+      <QuickAddPanel userId={userId} onCreated={loadData} />
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <section className="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200">
+          <h2 className="text-base font-semibold mb-4">Historical Net Worth</h2>
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                <YAxis
+                  tickFormatter={(val) => formatInr(val, false)}
+                  tick={{ fontSize: 12 }}
+                  width={105}
+                />
+                <Tooltip formatter={(val: number) => formatInr(val)} />
+                <Area
+                  type="monotone"
+                  dataKey="netWorth"
+                  stroke="#059669"
+                  fill="#a7f3d0"
+                  fillOpacity={0.35}
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            AI Financial Insights
+          </h2>
+          {insights.aiSummary && (
+            <p className="text-xs text-slate-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              {insights.aiSummary}
+            </p>
+          )}
+          <div className="space-y-2.5">
+            {insights.facts.length === 0 ? (
+              <p className="text-sm text-slate-500">Add transactions or assets to generate insights.</p>
+            ) : (
+              insights.facts.map((fact) => (
+                <div
+                  key={fact.id}
+                  className="p-3 rounded-lg border border-slate-100 bg-slate-50 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                      {fact.severity === 'WARNING' && (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                      )}
+                      {fact.title}
+                    </span>
+                    {fact.metricValue && (
+                      <span className="text-xs font-mono font-semibold text-slate-700">
+                        {fact.metricValue}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600">{fact.detail}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+
+      <section className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-indigo-600" />
+            Investment Holdings
+          </h2>
+          <button
+            type="button"
+            onClick={handleRefreshHoldings}
+            disabled={refreshingHoldings}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshingHoldings ? 'animate-spin' : ''}`} />
+            {refreshingHoldings ? 'Refreshing...' : 'Refresh Valuations'}
+          </button>
+        </div>
+
+        {holdings.length === 0 ? (
+          <p className="text-sm text-slate-500">No investment holdings recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {holdings.map((h) => {
+              const qty = Number(h.quantity);
+              const avg = Number(h.avgBuyPrice);
+              const cur = Number(h.currentPrice);
+              const pnl = (cur - avg) * qty;
+              return (
+                <div key={h.id} className="py-2.5 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium">
+                      {h.symbol} · <span className="text-slate-600 font-normal">{h.name}</span>
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {h.instrumentType} • Qty {h.quantity} • Avg {formatInr(h.avgBuyPrice)} • LTP{' '}
+                      {formatInr(h.currentPrice)}
+                      {h.isStale ? ' • Stale' : ''}
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <p className="text-sm font-semibold text-indigo-700">
+                      {formatInr(h.currentValue)}
+                    </p>
+                    <p
+                      className={`text-xs ${
+                        pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {pnl >= 0 ? '+' : ''}
+                      {formatInr(pnl)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 className="text-base font-semibold mb-3">Assets</h2>
+          <div className="divide-y divide-slate-100">
+            {assets.map((a) => (
+              <div key={a.id} className="py-2.5 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">{a.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {a.category} • {a.valuationSource}
+                  </p>
+                </div>
+                <span className="text-sm font-semibold tabular-nums text-blue-700">
+                  {formatInr(a.currentValue)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 className="text-base font-semibold mb-3">Liabilities</h2>
+          <div className="divide-y divide-slate-100">
+            {liabilities.map((l) => (
+              <div key={l.id} className="py-2.5 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">{l.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {l.lender} • {l.interestRateAnnual}% p.a.
+                  </p>
+                </div>
+                <span className="text-sm font-semibold tabular-nums text-rose-700">
+                  {formatInr(l.outstandingBalance)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="bg-white p-5 rounded-xl border border-slate-200">
+        <h2 className="text-base font-semibold mb-3">Recent Transactions</h2>
+        {transactions.length === 0 ? (
+          <p className="text-sm text-slate-500">No transactions recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {transactions.map((tx) => {
+              const isCredit = tx.type === 'INCOME' || tx.type === 'REFUND';
+              return (
+                <div key={tx.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    {isCredit ? (
+                      <ArrowUpRight className="w-4 h-4 text-emerald-600" />
+                    ) : (
+                      <ArrowDownRight className="w-4 h-4 text-rose-600" />
+                    )}
+                    <div>
+                      <p className="text-sm font-medium">{tx.merchant || tx.type}</p>
+                      <p className="text-xs text-slate-500">
+                        {tx.category?.name ?? 'Uncategorized'} • {tx.source}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-sm font-semibold tabular-nums ${
+                      isCredit ? 'text-emerald-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {isCredit ? '+' : '-'}
+                    {formatInr(tx.amount)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

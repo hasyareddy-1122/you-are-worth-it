@@ -1,0 +1,9 @@
+{
+  "name": "you-are-worth-it",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "apps/android-companion"
+  ]
+}
