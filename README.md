@@ -1,19 +1,47 @@
 # You Are Worth It
 
-Full-stack personal net worth management monorepo built with **Next.js**, **Express**, **PostgreSQL**, and **Prisma**.
+A local-first personal finance and net-worth tracking dashboard built with **Next.js**, **Express**, **Prisma**, and **PostgreSQL**, featuring live INR market valuations and automated daily snapshots.
 
-## Monorepo Structure
+## Features
 
-- `apps/api`: Express REST API, Prisma schema & seed script, Decimal net-worth engine, hybrid transaction categorizer, SMS parser/ingestion endpoint, data-grounded insights service, and background snapshot scheduler.
-- `apps/web`: Next.js dashboard with Indian Rupee (`en-IN`) formatting, Recharts historical net-worth area chart, quick-entry forms for transactions/assets/liabilities, and financial insights panel.
-- `apps/android-companion`: SMS transaction parser and duplicate fingerprinting logic.
+- **Real-Time Net Worth & Balance Sheet:** Tracks active assets, investment holdings, and liabilities with INR formatting and historical trend charts (Net Worth vs. Assets vs Liabilities).
+- **Live Market Valuation Engine (apps/api):**
+  - **NSE / BSE Equities & ETFs:** Fetches live quotes via yahoo-finance2 (automatically resolving .NS / .BO suffixes).
+  - **Indian Mutual Funds:** Fetches daily AMFI NAVs by scheme code via https://api.mfapi.in/mf/{schemeCode}.
+  - **Gold & Real Estate:** Computes live INR/gram gold rates (GC=F x USDINR=X) and applies configurable annual property appreciation (REAL_ESTATE_ANNUAL_RATE, default 7%).
+  - **Scheduled Snapshots:** Background worker refreshes valuations and records ValuationHistory entries automatically.
+- **Cashflow, Budgets & Goals (apps/web):**
+  - 7D, 30D, and ALL cashflow summaries and category expense breakdowns.
+  - Per-category spending budgets, net-worth target progress bar, and optional snapshot notes persisted in localStorage.
+  - Total monthly EMI and weighted-average APR readout across active liabilities.
+  - Rule-based + optional Groq LLM (llama-3.3-70b-versatile) financial insights, SMS transaction ingestion, and CSV exports.
 
-## Local Development
+## Project Structure
 
-1. **API & Database (`apps/api`):** Run `npm install`, `npx prisma generate`, `npx prisma migrate dev --name init`, `npx tsx prisma/seed.ts`, and `npm run dev`.
-2. **Web Frontend (`apps/web`):** Run `npm install` and `npm run dev` (set `NEXT_PUBLIC_API_URL=http://localhost:4000` in `apps/web/.env.local`).
+- apps/api - Express + Prisma + PostgreSQL backend (port 4000)
+- apps/web - Next.js + Tailwind + Recharts frontend (port 3000)
+- README.md - Project overview and local setup instructions
 
-## Production Deployment
+## Local Setup & Run
 
-- **Backend (Render):** Uses `render.yaml` (`rootDir: apps/api`) with `DATABASE_URL` and optional `GROQ_API_KEY`.
-- **Frontend (Vercel):** Deploy `apps/web` with `NEXT_PUBLIC_API_URL` pointing to your Render API URL.
+### 1. Prerequisites
+- Node.js 20+
+- Local PostgreSQL instance with DATABASE_URL configured in apps/api/.env
+
+### 2. Start the Backend (apps/api)
+    Set-Location C:\Hasya\you-are-worth-it\apps\api
+    npm install
+    npx prisma migrate deploy
+    npm run dev
+
+Optional environment variables in apps/api/.env:
+- DATABASE_URL: PostgreSQL connection string
+- GROQ_API_KEY: Optional API key for AI financial summary narratives
+- REAL_ESTATE_ANNUAL_RATE: Annual property appreciation rate (default 0.07)
+
+### 3. Start the Frontend (apps/web)
+    Set-Location C:\Hasya\you-are-worth-it\apps\web
+    npm install
+    npm run dev
+
+Open http://localhost:3000 in your browser.
